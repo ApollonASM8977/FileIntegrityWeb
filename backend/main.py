@@ -69,6 +69,14 @@ def hash_filename(filename: str, algorithm: str) -> str:
     return f"{filename}.{algorithm}.hash"
 
 
+def inside(folder: Path, name: str) -> Path:
+    """Path of `name` directly inside `folder`; 400 for anything that would leave it (.., separators, empty)."""
+    path = (folder / Path(name).name).resolve()
+    if path.parent != folder.resolve() or path.name in ("", ".", ".."):
+        raise HTTPException(400, "Invalid file name.")
+    return path
+
+
 # ── Models ────────────────────────────────────────────────────────────────────
 
 class FileEntry(BaseModel):
@@ -107,8 +115,8 @@ async def upload_file(
     if not file.filename:
         raise HTTPException(400, "No filename provided.")
 
-    safe_name = Path(file.filename).name
-    file_path = UPLOAD_DIR / safe_name
+    file_path = inside(UPLOAD_DIR, file.filename)
+    safe_name = file_path.name
 
     content = await file.read()
     with open(file_path, "wb") as f:
@@ -119,7 +127,7 @@ async def upload_file(
     file_hmac = compute_hmac(file_path)
 
     # Store
-    hash_path = HASH_DIR / hash_filename(safe_name, algorithm)
+    hash_path = inside(HASH_DIR, hash_filename(safe_name, algorithm))
     with open(hash_path, "w") as f:
         f.write(f"{file_hash}\n{file_hmac}")
 
@@ -139,8 +147,8 @@ async def verify_file(
     if not file.filename:
         raise HTTPException(400, "No filename provided.")
 
-    safe_name = Path(file.filename).name
-    temp_path = UPLOAD_DIR / f"_verify_{safe_name}"
+    safe_name = inside(UPLOAD_DIR, file.filename).name
+    temp_path = inside(UPLOAD_DIR, f"_verify_{safe_name}")
 
     content = await file.read()
     with open(temp_path, "wb") as f:
@@ -150,7 +158,7 @@ async def verify_file(
     computed_hmac = compute_hmac(temp_path)
     temp_path.unlink(missing_ok=True)
 
-    hash_path = HASH_DIR / hash_filename(safe_name, algorithm)
+    hash_path = inside(HASH_DIR, hash_filename(safe_name, algorithm))
     if not hash_path.exists():
         raise HTTPException(
             404,
@@ -189,9 +197,9 @@ def list_files():
 
 
 @app.get("/download/{filename}/{algorithm}")
-def download_hash(filename: str, algorithm: str):
-    safe_name = Path(filename).name
-    hash_path = HASH_DIR / hash_filename(safe_name, algorithm)
+def download_hash(filename: str, algorithm: AlgoName):
+    safe_name = inside(UPLOAD_DIR, filename).name
+    hash_path = inside(HASH_DIR, hash_filename(safe_name, algorithm))
     if not hash_path.exists():
         raise HTTPException(404, "Hash file not found.")
     return FileResponse(
@@ -214,13 +222,13 @@ def delete_all():
 
 
 @app.delete("/files/{filename}/{algorithm}")
-def delete_file(filename: str, algorithm: str):
-    safe_name = Path(filename).name
+def delete_file(filename: str, algorithm: AlgoName):
+    file_path = inside(UPLOAD_DIR, filename)
     removed = []
-    for path in [UPLOAD_DIR / safe_name, HASH_DIR / hash_filename(safe_name, algorithm)]:
+    for path in [file_path, inside(HASH_DIR, hash_filename(file_path.name, algorithm))]:
         if path.exists():
             path.unlink()
-            removed.append(str(path))
+            removed.append(path.name)  # names only: never reveal the server's folders
     if not removed:
         raise HTTPException(404, "File not found.")
     return {"removed": removed}
