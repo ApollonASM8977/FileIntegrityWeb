@@ -9,6 +9,8 @@
 ![License](https://img.shields.io/badge/License-Proprietary-red)
 ![Security](https://img.shields.io/badge/Crypto-SHA256%20%2B%20HMAC-green)
 
+![FileIntegrityWeb — hash any file (SHA-256/512, MD5) and verify it later with HMAC](docs/screenshot.png)
+
 ---
 
 ## What is FileIntegrityWeb?
